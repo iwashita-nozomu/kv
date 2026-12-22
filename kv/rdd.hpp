@@ -29,7 +29,10 @@ struct cuda_product : cuda_rounding<double> {
 		lo = __fma_rd(a, b, -hi);
 	}
 };
-template <> struct cuda_rounding<dd> : directed_dd<cuda_product> {};
+template <> struct cuda_rounding<dd> : directed_dd<cuda_product> {
+	static __device__ dd constant_down(double hi, double lo) { return dd(hi, lo); }
+	static __device__ dd constant_up(double hi, double lo) { return dd(hi, lo); }
+};
 } // namespace detail
 } // namespace kv
 #endif

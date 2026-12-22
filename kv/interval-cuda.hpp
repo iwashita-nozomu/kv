@@ -9,6 +9,8 @@ namespace detail {
 template <class T> struct cuda_rounding;
 
 template <> struct cuda_rounding<float> {
+	static __device__ float constant_down(double hi, double lo) { return __double2float_rd(__dadd_rd(hi, lo)); }
+	static __device__ float constant_up(double hi, double lo) { return __double2float_ru(__dadd_ru(hi, lo)); }
 	static __device__ void begin() {}
 	static __device__ void end() {}
 	static __device__ float add_down(float x, float y) { return __fadd_rd(x, y); }
@@ -24,6 +26,8 @@ template <> struct cuda_rounding<float> {
 };
 
 template <> struct cuda_rounding<double> {
+	static __device__ double constant_down(double hi, double lo) { return __dadd_rd(hi, lo); }
+	static __device__ double constant_up(double hi, double lo) { return __dadd_ru(hi, lo); }
 	static __device__ void begin() {}
 	static __device__ void end() {}
 	static __device__ double add_down(double x, double y) { return __dadd_rd(x, y); }

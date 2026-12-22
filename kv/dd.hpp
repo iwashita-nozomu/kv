@@ -63,6 +63,14 @@ template <class C> struct acceptable_s<C, dd> {
 
 
 class dd {
+	KV_DD_HD static dd invalid_domain(const char* message) {
+#ifdef __CUDA_ARCH__
+		return dd(std::numeric_limits<double>::quiet_NaN());
+#else
+		throw std::domain_error(message);
+#endif
+	}
+
 	public:
 
 	double a1;
@@ -529,11 +537,7 @@ class dd {
 		double z1, z2, z3, z4;
 
 		if (x < 0.) {
-#ifdef __CUDA_ARCH__
-			return dd(std::numeric_limits<double>::quiet_NaN());
-#else
-			throw std::domain_error("dd: sqrt of negative value");
-#endif
+			return invalid_domain("dd: sqrt of negative value");
                 }
 
 		if (x == 0.) return dd(0.);
@@ -553,11 +557,7 @@ class dd {
 		dd r;
 
 		if (x < 0.) {
-#ifdef __CUDA_ARCH__
-			return dd(std::numeric_limits<double>::quiet_NaN());
-#else
-			throw std::domain_error("dd: sqrt of negative value");
-#endif
+			return invalid_domain("dd: sqrt of negative value");
                 }
 
 		if (x == 0.) return dd(0.);
@@ -766,28 +766,19 @@ class dd {
 		return (double)a1;
 	}
 
-	static dd pi() {
-		static const dd tmp(
-			"3.1415926535897932384626433832795028841971693993751"
-		);
-		return tmp;
+	KV_DD_HD static dd pi() {
+		return dd(3.141592653589793, 1.2246467991473532e-16);
 	}
 
-	static dd e() {
-		static const dd tmp(
-			"2.7182818284590452353602874713526624977572470937000"
-		);
-		return tmp;
+	KV_DD_HD static dd e() {
+		return dd(2.718281828459045, 1.4456468917292502e-16);
 	}
 
-	static dd ln2() {
-		static const dd tmp(
-			"0.69314718055994530941723212145817656807550013436026"
-		);
-		return tmp;
+	KV_DD_HD static dd ln2() {
+		return dd(0.6931471805599453, 2.3190468138462996e-17);
 	}
 
-	friend dd pow(const dd& x, int y) {
+	friend KV_DD_HD dd pow(const dd& x, int y) {
 		dd r, xp;
 		int a, tmp;
 
@@ -813,11 +804,11 @@ class dd {
 		return r;
 	}
 
-	friend dd pow(const dd& x, const dd& y) {
+	friend KV_DD_HD dd pow(const dd& x, const dd& y) {
 		return exp(y * log(x));
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value && ! boost::is_integral<C>::value, dd >::type pow(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value && ! boost::is_integral<C>::value, dd >::type pow(const dd& x, const C& y) {
                 return pow(x, dd(y));
         }
 
@@ -825,7 +816,7 @@ class dd {
                 return pow(x, dd(y));
         }
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type pow(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type pow(const C& x, const dd& y) {
                 return pow(dd(x), y);
         }
 
@@ -834,13 +825,13 @@ class dd {
         }
 
 	// power by integer
-	static dd ipower(const dd& x, dd i) {
+	KV_DD_HD static dd ipower(const dd& x, dd i) {
 		dd tmp;
 		dd xp = x;
 		dd r(1.);
 
 		if (i != i) {
-			throw std::domain_error("dd: cannot calculate power of nan");
+			return invalid_domain("dd: cannot calculate power of nan");
 		}
 
 		while (i != 0.) {
@@ -857,10 +848,8 @@ class dd {
 		return r;
 	}
 
-	friend dd exp(const dd& x) {
-		dd x_i, x_f, tmp;
-		dd r, y;
-		int i;
+	friend KV_DD_HD dd exp(const dd& x) {
+		dd x_i, x_f;
 
 		if (x == dd(std::numeric_limits<double>::infinity(), 0.)) {
 			return dd(std::numeric_limits<double>::infinity(), 0.);
@@ -885,14 +874,7 @@ class dd {
 			}
 		}
 
-		r = 1.;
-		y = 1.;
-		for (i=1;  i<=25 ; i++) {
-			y *= x_f;
-			y /= i;
-			r += y;
-		}
-
+		dd r = exp_series(x_f, dd(1.));
 		if (x_i >= 0.) {
 			r *= ipower(e(), x_i);
 		} else {
@@ -902,11 +884,15 @@ class dd {
 		return r;
 	}
 
-	static dd expm1_origin(const dd& x) {
-		dd r, y;
+	KV_DD_HD static dd expm1_origin(const dd& x) {
+		return exp_series(x, dd(0.));
+	}
+
+private:
+	KV_DD_HD static dd exp_series(const dd& x, dd r) {
+		dd y;
 		int i;
 
-		r = 0.;
 		y = 1.;
 		for (i=1; i<=25 ; i++) {
 			y *= x;
@@ -916,8 +902,9 @@ class dd {
 
 		return r;
 	}
+public:
 
-	friend dd expm1(const dd& x) {
+	friend KV_DD_HD dd expm1(const dd& x) {
 		if (x >= -0.5 && x <= 0.5) {
 			return expm1_origin(x);
 		} else {
@@ -925,17 +912,14 @@ class dd {
 		}
 	}
 
-	friend dd log(const dd& x) {
-		dd x2, x2m1;
-		dd r;
-		dd xn;
+	friend KV_DD_HD dd log(const dd& x) {
+		dd x2;
 		dd sqrt2 = sqrt(dd(2.));
 		int p_i;
 		dd p;
-		int i;
 
 		if (x < 0.) {
-			throw std::domain_error("dd: log of negative value");
+			return invalid_domain("dd: log of negative value");
                 }
 
 		if (x == dd(std::numeric_limits<double>::infinity(), 0.)) {
@@ -965,20 +949,10 @@ class dd {
 			p -= 0.5;
 		}
 
-		x2m1 = x2 - 1.;
-		r = 0.;
-		xn = -1.;
-		for (i=1; i<=45; i++) {
-			xn = -xn * x2m1; 
-			r += xn / i;
-		}
-
-		r += ln2() * p;
-
-		return r;
+		return log1p_origin(x2 - 1.) + ln2() * p;
 	}
 
-	static dd log1p_origin(const dd& x) {
+	KV_DD_HD static dd log1p_origin(const dd& x) {
 		dd r;
 		dd xn;
 		int i;
@@ -993,7 +967,7 @@ class dd {
 		return r;
 	}
 
-	friend dd log1p(const dd& x) {
+	friend KV_DD_HD dd log1p(const dd& x) {
 
 		if (x >= -(3. - 2. * std::sqrt(2.)) && x <= 3. - 2. * std::sqrt(2.)) {
 			return log1p_origin(x);
@@ -1002,7 +976,7 @@ class dd {
 		}
 	}
 
-	static dd sin_origin(const dd& I) {
+	KV_DD_HD static dd sin_origin(const dd& I) {
 		dd r, y;
 		int i;
 
@@ -1023,7 +997,7 @@ class dd {
 		return r;
 	}
 
-	static dd cos_origin(const dd& I) {
+	KV_DD_HD static dd cos_origin(const dd& I) {
 		dd r, y;
 		int i;
 
@@ -1044,7 +1018,7 @@ class dd {
 		return r;
 	}
 
-	friend dd sin(dd I) {
+	friend KV_DD_HD dd sin(dd I) {
 		const dd p = pi();
 		int n;
 
@@ -1078,7 +1052,7 @@ class dd {
 		return sin_origin(p - I);
 	}
 
-	friend dd cos(dd I) {
+	friend KV_DD_HD dd cos(dd I) {
 		const dd p = pi();
 		int n;
 
@@ -1112,11 +1086,11 @@ class dd {
 		return -cos_origin(p - I);
 	}
 
-	friend dd tan(const dd& x) {
+	friend KV_DD_HD dd tan(const dd& x) {
 		return sin(x) / cos(x);
 	}
 
-	static dd atan_origin(const dd& I) {
+	KV_DD_HD static dd atan_origin(const dd& I) {
 		dd r, y;
 		int i;
 
@@ -1136,7 +1110,7 @@ class dd {
 		return r;
 	}
 
-	friend dd atan(const dd& x) {
+	friend KV_DD_HD dd atan(const dd& x) {
 		const dd p = pi();
 
 		if (x < -(std::sqrt(2.) + 1.)) {
@@ -1154,7 +1128,7 @@ class dd {
 		return p * 0.5 - atan_origin(1. / x);
 	}
 
-	friend dd asin(const dd& x) {
+	friend KV_DD_HD dd asin(const dd& x) {
 		const dd pih = pi() * 0.5;
 
 		if (x == 1) return pih;
@@ -1171,7 +1145,7 @@ class dd {
 		}
 	}
 
-	static dd pih_m_atan(const dd& I) {
+	KV_DD_HD static dd pih_m_atan(const dd& I) {
 		const dd p = pi();
 
 		if (I < -(std::sqrt(2.) + 1.)) {
@@ -1189,7 +1163,7 @@ class dd {
 		return atan_origin(1. / I);
 	}
 
-	friend dd acos(const dd& x) {
+	friend KV_DD_HD dd acos(const dd& x) {
 		const dd p = pi();
 
 		if (x == 1.) return dd(0.);
@@ -1206,7 +1180,7 @@ class dd {
 		}
 	}
 
-	friend dd atan2(const dd& y, const dd& x) {
+	friend KV_DD_HD dd atan2(const dd& y, const dd& x) {
 		const dd p = pi();
 
 		if (y <= x && y > -x) {
@@ -1225,7 +1199,7 @@ class dd {
 		return -p * 0.5 - atan(x / y);
 	}
 
-	static dd sinh_origin(const dd& x) {
+	KV_DD_HD static dd sinh_origin(const dd& x) {
 		dd r, y;
 		int i;
 
@@ -1242,7 +1216,7 @@ class dd {
 		return r;
 	}
 
-	friend dd sinh(const dd& x) {
+	friend KV_DD_HD dd sinh(const dd& x) {
 		dd tmp;
 		if (x >= -0.5 && x <= 0.5) {
 			return sinh_origin(x);
@@ -1255,7 +1229,7 @@ class dd {
 		}
 	}
 
-	friend dd cosh(const dd& x) {
+	friend KV_DD_HD dd cosh(const dd& x) {
 		dd tmp;
 		if (x >= 0.) {
 			tmp = exp(x);
@@ -1266,7 +1240,7 @@ class dd {
 		}
 	}
 
-	friend dd tanh(const dd& x) {
+	friend KV_DD_HD dd tanh(const dd& x) {
 		if (x > 0.5) {
 			return 1. - 2. / (1. + exp(2. * x));
 		} else if (x < -0.5) {
@@ -1276,7 +1250,7 @@ class dd {
 		}
 	}
 
-	friend dd asinh(const dd& x) {
+	friend KV_DD_HD dd asinh(const dd& x) {
 		if (x < -0.5) {
 			return -log(-x + sqrt(1. + dd(x) * x));
 		} else if (x <= 0.5) {
@@ -1286,7 +1260,7 @@ class dd {
 		}
 	}
 
-	friend dd acosh(const dd& x) {
+	friend KV_DD_HD dd acosh(const dd& x) {
 		if (x == 1.) {
 			return dd(0.);
 		} else if (x <= 1.5) {
@@ -1297,7 +1271,7 @@ class dd {
 		}
 	}
 
-	friend dd atanh(const dd& x) {
+	friend KV_DD_HD dd atanh(const dd& x) {
 		if (x == -1.) return -dd(std::numeric_limits<double>::infinity(), 0.);
 		if (x == 1.) return dd(std::numeric_limits<double>::infinity(), 0.);
 		if (x < -0.5) {
@@ -1317,10 +1291,9 @@ template <> class numeric_limits<kv::dd> {
 	public:
 	static constexpr bool is_specialized = true;
 
-	static kv::dd epsilon() {
+	KV_DD_HD static kv::dd epsilon() {
 		// Spacing of the finest uniform grid representable on [1, 2].
-		static const kv::dd tmp(std::ldexp(1., -106));
-		return tmp;
+		return kv::dd(std::ldexp(1., -106));
 	}
 	static kv::dd round_error() {
 		return infinity();
@@ -1350,10 +1323,8 @@ template <> class numeric_limits<kv::dd> {
 		return tmp2;
 	}
 
-	static kv::dd denorm_min() {
-		static const double tmp = numeric_limits<double>::denorm_min();
-		static const kv::dd tmp2(tmp, 0.);
-		return tmp2;
+	KV_DD_HD static kv::dd denorm_min() {
+		return kv::dd(numeric_limits<double>::denorm_min());
 	}
 
 	static constexpr int digits = 107;

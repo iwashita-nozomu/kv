@@ -23,6 +23,14 @@
 #endif
 
 
+// Keep the iterative range reductions and series shared across callers.
+// Inlining every nested interval operation duplicates large CUDA kernels.
+#ifdef __CUDA_ARCH__
+#define KV_INTERVAL_MATH KV_INTERVAL_HD __noinline__
+#else
+#define KV_INTERVAL_MATH KV_INTERVAL_HD
+#endif
+
 namespace kv {
 
 template <class T> struct rop {
@@ -112,8 +120,24 @@ template <class C, class T> struct acceptable_s<C, interval<T> > {
 template <class T> class interval {
 #ifdef __CUDA_ARCH__
 	typedef detail::cuda_rounding<T> rounding;
+	static __device__ interval constant(double hi, double lo, double up) {
+		return interval(rounding::constant_down(hi, lo), rounding::constant_up(hi, up));
+	}
+	struct bounds {
+		// Adjacent low words enclose the residual after the common high word.
+		static __device__ interval pi() {
+			return constant(0x1.921fb54442d18p+1, 0x1.1a62633145c06p-53, 0x1.1a62633145c07p-53);
+		}
+		static __device__ interval e() {
+			return constant(0x1.5bf0a8b145769p+1, 0x1.4d57ee2b10139p-53, 0x1.4d57ee2b1013ap-53);
+		}
+		static __device__ interval ln2() {
+			return constant(0x1.62e42fefa39efp-1, 0x1.abc9e3b39803fp-56, 0x1.abc9e3b398040p-56);
+		}
+	};
 #else
 	typedef rop<T> rounding;
+	typedef constants<interval> bounds;
 #endif
 
 	KV_INTERVAL_HD static interval invalid_domain(const char* message) {
@@ -568,17 +592,17 @@ template <class T> class interval {
 		sup = y;
 	}
 
-	static interval whole() {
+	KV_INTERVAL_HD static interval whole() {
 		return interval(-std::numeric_limits<T>::infinity(),
 		                 std::numeric_limits<T>::infinity() );
 	}
 
-	template <class C1, class C2> static typename boost::enable_if_c< acceptable_n<C1, interval>::value && acceptable_n<C2, interval>::value, interval >::type hull(const C1& x, const C2& y) {
+	template <class C1, class C2> KV_INTERVAL_HD static typename boost::enable_if_c< acceptable_n<C1, interval>::value && acceptable_n<C2, interval>::value, interval >::type hull(const C1& x, const C2& y) {
 		if (x < y) return interval(x, y);
 		else return interval(y, x);
 	}
 
-	static interval hull(const interval& x, const interval& y) {
+	KV_INTERVAL_HD static interval hull(const interval& x, const interval& y) {
 		T tmp1, tmp2;
 		tmp1 = x.inf;
 		if (y.inf < tmp1) tmp1 = y.inf;
@@ -587,7 +611,7 @@ template <class T> class interval {
 		return interval(tmp1, tmp2);
 	}
 
-	template <class C> static typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type hull(const interval& x, const C& y) {
+	template <class C> KV_INTERVAL_HD static typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type hull(const interval& x, const C& y) {
 		T tmp1, tmp2;
 		tmp1 = x.inf;
 		if (y < tmp1) tmp1 = y;
@@ -596,7 +620,7 @@ template <class T> class interval {
 		return interval(tmp1, tmp2);
 	}
 
-	template <class C> static typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type hull(const C& x, const interval& y) {
+	template <class C> KV_INTERVAL_HD static typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type hull(const C& x, const interval& y) {
 		T tmp1, tmp2;
 		tmp1 = x;
 		if (y.inf < tmp1) tmp1 = y.inf;
@@ -627,7 +651,7 @@ template <class T> class interval {
 	}
 
 
-	friend T mid(const interval& x) {
+	friend KV_INTERVAL_HD T mid(const interval& x) {
 		using std::abs;
 		if (abs(x.inf) > 1. && abs(x.sup) > 1.) {
 			return x.inf * 0.5 + x.sup * 0.5;
@@ -650,7 +674,7 @@ template <class T> class interval {
 		if (tmp > r) r = tmp;
 	}
 
-	friend T norm(const interval& x) {
+	friend KV_INTERVAL_HD T norm(const interval& x) {
 		if (x.inf >= 0.) return x.sup;
 		if (x.sup <= 0.) return -x.inf;
 		T tmp = -x.inf;
@@ -658,7 +682,7 @@ template <class T> class interval {
 		return tmp;
 	}
 
-	friend T mag(const interval& x) {
+	friend KV_INTERVAL_HD T mag(const interval& x) {
 		return norm(x);
 	}
 
@@ -668,7 +692,7 @@ template <class T> class interval {
 		else return -x.sup;
 	}
 
-	friend interval abs(const interval& x) {
+	friend KV_INTERVAL_HD interval abs(const interval& x) {
 		if (x.inf >= 0.) return x;
 		if (x.sup <= 0.) return -x;
 		T tmp = -x.inf;
@@ -704,11 +728,11 @@ template <class T> class interval {
 		return interval(ceil(x.inf), ceil(x.sup));
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool >::type in(const C& a, const interval& x) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool >::type in(const C& a, const interval& x) {
 		return x.inf <= a && a <= x.sup;
 	}
 
-	friend bool zero_in(const interval& x) {
+	friend KV_INTERVAL_HD bool zero_in(const interval& x) {
 		return x.inf <= 0. && 0. <= x.sup;
 	}
 
@@ -720,7 +744,7 @@ template <class T> class interval {
 		return subset(x, y) && (y.inf < x.inf || x.sup < y.sup);
 	}
 
-	friend bool overlap(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool overlap(const interval& x, const interval& y) {
 		T tmp1, tmp2;
 		tmp1 = x.inf;
 		if (y.inf > tmp1) tmp1 = y.inf;
@@ -729,7 +753,7 @@ template <class T> class interval {
 		return tmp1 <= tmp2;
 	}
 
-	friend interval intersect(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval intersect(const interval& x, const interval& y) {
 		T tmp1, tmp2;
 		tmp1 = x.inf;
 		if (y.inf > tmp1) tmp1 = y.inf;
@@ -739,11 +763,11 @@ template <class T> class interval {
 	}
 
 
-	friend bool operator<(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool operator<(const interval& x, const interval& y) {
 		return x.sup < y.inf;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<(const interval& x, const C& y) {
 		return x.sup < T(y);
 	}
 
@@ -751,7 +775,7 @@ template <class T> class interval {
 		return x.sup < rop<T>::fromstring_down(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<(const C& x, const interval& y) {
 		return T(x) < y.inf;
 	}
 
@@ -760,11 +784,11 @@ template <class T> class interval {
 	}
 
 
-	friend bool operator<=(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool operator<=(const interval& x, const interval& y) {
 		return x.sup <= y.inf;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<=(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<=(const interval& x, const C& y) {
 		return x.sup <= T(y);
 	}
 
@@ -772,7 +796,7 @@ template <class T> class interval {
 		return x.sup <= rop<T>::fromstring_down(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<=(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator<=(const C& x, const interval& y) {
 		return T(x) <= y.inf;
 	}
 
@@ -781,11 +805,11 @@ template <class T> class interval {
 	}
 
 
-	friend bool operator>(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool operator>(const interval& x, const interval& y) {
 		return x.inf > y.sup;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>(const interval& x, const C& y) {
 		return x.inf > T(y);
 	}
 
@@ -793,7 +817,7 @@ template <class T> class interval {
 		return x.inf > rop<T>::fromstring_up(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>(const C& x, const interval& y) {
 		return T(x) > y.sup;
 	}
 
@@ -802,11 +826,11 @@ template <class T> class interval {
 	}
 
 
-	friend bool operator>=(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool operator>=(const interval& x, const interval& y) {
 		return x.inf >= y.sup;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>=(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>=(const interval& x, const C& y) {
 		return x.inf >= T(y);
 	}
 
@@ -814,7 +838,7 @@ template <class T> class interval {
 		return x.inf >= rop<T>::fromstring_up(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>=(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator>=(const C& x, const interval& y) {
 		return T(x) >= y.sup;
 	}
 
@@ -823,11 +847,11 @@ template <class T> class interval {
 	}
 
 
-	friend bool operator==(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool operator==(const interval& x, const interval& y) {
 		return x.inf == x.sup && x.sup == y.inf && y.inf == y.sup;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator==(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator==(const interval& x, const C& y) {
 		return x.inf == x.sup && x.sup == T(y);
 	}
 
@@ -836,7 +860,7 @@ template <class T> class interval {
 		return x.inf == x.sup && x.sup == ytmp.inf && ytmp.inf == ytmp.sup;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator==(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator==(const C& x, const interval& y) {
 		return y.inf == y.sup && y.sup == T(x);
 	}
 
@@ -846,11 +870,11 @@ template <class T> class interval {
 	}
 
 
-	friend bool operator!=(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD bool operator!=(const interval& x, const interval& y) {
 		return !overlap(x, y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator!=(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator!=(const interval& x, const C& y) {
 		return !overlap(x, interval(y));
 	}
 
@@ -858,7 +882,7 @@ template <class T> class interval {
 		return !overlap(x, interval(y));
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator!=(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, bool>::type operator!=(const C& x, const interval& y) {
 		return !overlap(interval(x), y);
 	}
 
@@ -991,7 +1015,7 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval pow_point(const T& x, int y) {
+	KV_INTERVAL_MATH static interval pow_point(const T& x, int y) {
 		interval r, xp;
 
 		r = 1.;
@@ -1008,7 +1032,7 @@ template <class T> class interval {
 		return r;
 	}
 
-	friend interval pow(const interval& x, int y) {
+	friend KV_INTERVAL_HD interval pow(const interval& x, int y) {
 		interval r, xp;
 		int a;
 
@@ -1029,11 +1053,11 @@ template <class T> class interval {
 		return r;
 	}
 
-	friend interval pow(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval pow(const interval& x, const interval& y) {
 		return exp(y * log(x));
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value && ! boost::is_integral<C>::value, interval>::type pow(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value && ! boost::is_integral<C>::value, interval>::type pow(const interval& x, const C& y) {
 		return pow(x, interval(y));
 	}
 
@@ -1041,7 +1065,7 @@ template <class T> class interval {
 		return pow(x, interval(y));
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval>::type pow(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval>::type pow(const C& x, const interval& y) {
 		return pow(interval(x), y);
 	}
 
@@ -1050,13 +1074,13 @@ template <class T> class interval {
 	}
 
 	// power by integer
-	static interval ipower(const interval& x, T i) {
+	KV_INTERVAL_HD static interval ipower(const interval& x, T i) {
 		T tmp;
 		interval xp = x;
 		interval r(1.);
 
 		if (i != i) {
-			throw std::domain_error("interval: cannot calculate power of nan");
+			return invalid_domain("interval: cannot calculate power of nan");
 		}
 
 		while (i != 0.) {
@@ -1073,10 +1097,9 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval exp_point(const T& x) {
-		T x_i, x_f, tmp;
-		interval r, y, remainder;
-		int i;
+	KV_INTERVAL_MATH static interval exp_point(const T& x) {
+		if (x != x) return interval(x);
+		T x_i, x_f;
 
 		if (x == std::numeric_limits<T>::infinity()) {
 			return interval((std::numeric_limits<T>::max)(), std::numeric_limits<T>::infinity());
@@ -1085,7 +1108,6 @@ template <class T> class interval {
 			return interval(0., std::numeric_limits<T>::denorm_min());
 		}
 
-		remainder = interval((1./sqrt(constants<interval>::e())).lower(), sqrt(constants<interval>::e()).upper());
 
 		using std::floor;
 		if (x >= 0.) {
@@ -1104,39 +1126,32 @@ template <class T> class interval {
 			}
 		}
 
-		r = 1.;
-		y = 1.;
-		for (i=1;  ; i++) {
-			y *= x_f;
-			y /= (T)i;
-			if (mag(y) * remainder.upper() < std::numeric_limits<T>::epsilon()) {
-				r += y * remainder;
-				break;
-			} else {
-				r += y;
-			}
-		}
-
+		interval r = exp_series(x_f, interval(1.));
 		if (x_i >= 0.) {
-			r *= ipower(constants<interval>::e(), x_i);
+			r *= ipower(bounds::e(), x_i);
 		} else {
-			r /= ipower(constants<interval>::e(), -x_i);
+			r /= ipower(bounds::e(), -x_i);
 		}
 
 		return r;
 	}
 
-	friend interval exp(const interval& I) {
+	friend KV_INTERVAL_HD interval exp(const interval& I) {
 		return interval(exp_point(I.lower()).lower(), exp_point(I.upper()).upper());
 	}
 
-	static interval expm1_origin(const T& x) {
-		interval r, y, remainder;
+	KV_INTERVAL_HD static interval expm1_origin(const T& x) {
+		return exp_series(x, interval(0.));
+	}
+
+private:
+	KV_INTERVAL_MATH static interval exp_series(const T& x, interval r) {
+		interval y, remainder;
 		int i;
 
-		remainder = interval((1./sqrt(constants<interval>::e())).lower(), sqrt(constants<interval>::e()).upper());
+		const interval root_e = sqrt(bounds::e());
+		remainder = interval((1. / root_e).lower(), root_e.upper());
 
-		r = 0.;
 		y = 1.;
 		for (i=1;  ; i++) {
 			y *= x;
@@ -1151,8 +1166,9 @@ template <class T> class interval {
 
 		return r;
 	}
+public:
 
-	static interval expm1_point(const T& x) {
+	KV_INTERVAL_MATH static interval expm1_point(const T& x) {
 		if (x >= -0.5 && x <= 0.5) {
 			return expm1_origin(x);
 		} else {
@@ -1160,20 +1176,17 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval expm1(const interval& I) {
+	friend KV_INTERVAL_HD interval expm1(const interval& I) {
 		return interval(expm1_point(I.lower()).lower(), expm1_point(I.upper()).upper());
 	}
 
-	static T log_point(const T& x, int round) {
+	KV_INTERVAL_MATH static T log_point(const T& x, int round) {
+		if (x != x) return x;
 		interval tmp;
-		T x2, x2m1;
-		interval cinv;
-		interval r;
-		interval xn, xn2;
+		T x2;
 		interval sqrt2 = sqrt(interval((T)2.));
 		int p_i;
 		T p;
-		int i;
 
 		if (x == std::numeric_limits<T>::infinity()) {
 			if (round == 1) {
@@ -1191,12 +1204,13 @@ template <class T> class interval {
 		}
 
 		using std::frexp;
-		x2 = frexp(x, &p_i);
-
-		// re-calculate x2 for the T with broken frexp such as dd
-		if (round == -1) x2 = (x * pow(interval<T>(2.), -p_i)).lower();
-		else x2 = (x * pow(interval<T>(2.), -p_i)).upper();
-		
+		using std::ldexp;
+		frexp(x, &p_i);
+		// Bound the scaled low word too. Splitting the scale keeps both
+		// powers of two representable even for subnormal inputs.
+		const int half = p_i / 2;
+		tmp = (interval(x) * ldexp(T(1), -half)) * ldexp(T(1), half - p_i);
+		x2 = round == -1 ? tmp.lower() : tmp.upper();
 		p = (T)p_i;
 
 		while (x2 > 4. * std::sqrt(2.) - 4.) {
@@ -1220,44 +1234,29 @@ template <class T> class interval {
 			p -= 0.5;
 		}
 
-		x2m1 = x2 - 1.;
-		cinv = 1. / hull(x2, 1.);
-		r = 0.;
-		xn = -1.;
-		xn2 = -1.;
-		for (i=1;  ; i++) {
-			xn = -xn * x2m1; 
-			xn2 = -xn2 * cinv * x2m1;
-			tmp = xn2 / (T)i;
-			if (mag(tmp) < std::numeric_limits<T>::epsilon()) {
-				r += tmp;
-				break;
-			} else {
-				r += xn / (T)i;
-			}
-		}
-
-		r += constants<interval>::ln2() * p;
-
+		interval r = log_series(x2 - 1., 1. / hull(x2, 1.)) + bounds::ln2() * p;
 		if (round == -1) return r.lower();
 		else return r.upper();
 	}
 
-	friend interval log(const interval& I) {
+	friend KV_INTERVAL_HD interval log(const interval& I) {
 		if (I.inf < 0.) {
-			throw std::domain_error("interval: log of negative value");
+			return invalid_domain("interval: log of negative value");
 		}
 		return interval(log_point(I.lower(), -1), log_point(I.upper(), 1));
 	}
 
-	static interval log1p_origin(const T& x) {
+	KV_INTERVAL_HD static interval log1p_origin(const T& x) {
+		return log_series(x, 1. / hull(x + interval(1.), 1.));
+	}
+
+private:
+	KV_INTERVAL_MATH static interval log_series(const T& x, const interval& cinv) {
 		interval tmp;
-		interval cinv;
 		interval r;
 		interval xn, xn2;
 		int i;
 
-		cinv = 1. / hull(x + interval(1.), 1.);
 		r = 0.;
 		xn = -1.;
 		xn2 = -1.;
@@ -1276,7 +1275,8 @@ template <class T> class interval {
 		return r;
 	}
 
-	static T log1p_point(const T& x, int round) {
+public:
+	KV_INTERVAL_MATH static T log1p_point(const T& x, int round) {
 		interval tmp;
 
 		if (x >= -(3. - 2. * std::sqrt(2.)) && x <= 3. - 2. * std::sqrt(2.)) {
@@ -1293,14 +1293,14 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval log1p(const interval& I) {
+	friend KV_INTERVAL_HD interval log1p(const interval& I) {
 		if (I.inf < -1.) {
-			throw std::domain_error("interval: log of negative value");
+			return invalid_domain("interval: log of negative value");
 		}
 		return interval(log1p_point(I.lower(), -1), log1p_point(I.upper(), 1));
 	}
 
-	static interval sin_origin(const interval& I) {
+	KV_INTERVAL_MATH static interval sin_origin(const interval& I) {
 		interval r, y;
 		int i;
 
@@ -1326,7 +1326,7 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval cos_origin(const interval& I) {
+	KV_INTERVAL_MATH static interval cos_origin(const interval& I) {
 		interval r, y;
 		int i;
 
@@ -1352,12 +1352,12 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval sin_point(const interval& I) {
-		const interval pi = constants<interval>::pi();
+	KV_INTERVAL_MATH static interval sin_point(interval I) {
+		const interval pi = bounds::pi();
 		const T mpi = mid(pi);
 
 		if (I.lower() >= mpi) {
-			return sin_point(I - pi * 2.);
+			I -= pi * 2.;
 		}
 
 		if (I.upper() <= -mpi * 3. / 4.) {
@@ -1384,12 +1384,12 @@ template <class T> class interval {
 		return sin_origin(pi - I);
 	}
 
-	static interval cos_point(const interval& I) {
-		const interval pi = constants<interval>::pi();
+	KV_INTERVAL_MATH static interval cos_point(interval I) {
+		const interval pi = bounds::pi();
 		const T mpi = mid(pi);
 
 		if (I.lower() >= mpi) {
-			return cos_point(I - pi * 2.);
+			I -= pi * 2.;
 		}
 
 		if (I.upper() <= -mpi * 3. / 4.) {
@@ -1416,33 +1416,31 @@ template <class T> class interval {
 		return -cos_origin(pi - I);
 	}
 
-	friend interval sin(const interval& I) {
-		const interval pi = constants<interval>::pi();
+private:
+	// A full period already spans the range. Stop before reducing unbounded
+	// endpoints or allowing roundoff in a large shift to widen it further.
+	KV_INTERVAL_HD static bool reduce_period(interval& x, const interval& period) {
+		using std::abs;
+		using std::floor;
+		const T half = period.upper() * 0.5;
+		for (;;) {
+			if (abs(x.inf) == std::numeric_limits<T>::infinity() ||
+			    abs(x.sup) == std::numeric_limits<T>::infinity() ||
+			    (interval(x.sup) - x.inf).lower() >= period.upper()) return false;
+			if (!(x.inf <= -half || x.inf >= half)) return true;
+			const T n = floor(x.inf / period.lower() + 0.5);
+			x -= n * period;
+		}
+	}
+
+public:
+	friend KV_INTERVAL_HD interval sin(const interval& I) {
+		const interval pi = bounds::pi();
 		const interval pi2 = pi * 2.;
 
-		T n;
-		interval r, I2;
-
-		using std::abs;
-		if (abs(I.lower()) == std::numeric_limits<T>::infinity()) {
-			return interval(-1. , 1.);
-		}
-		if (abs(I.upper()) == std::numeric_limits<T>::infinity()) {
-			return interval(-1. , 1.);
-		}
-
-		I2 = I;
-		while (I2.lower() <= -pi.upper() || I2.lower() >= pi.upper()) {
-			using std::floor;
-			n = floor((I2.lower() / pi2.lower()) + 0.5);
-			I2 -= n * pi2;
-		}
-
-		if ((interval(I2.upper()) - I2.lower()).lower() >= pi2.upper()) {
-			return interval(-1., 1.);
-		}
-
-		r = hull(sin_point(interval(I2.lower())), sin_point(interval(I2.upper())));
+		interval I2 = I;
+		if (!reduce_period(I2, pi2)) return interval(-1., 1.);
+		interval r = hull(sin_point(interval(I2.lower())), sin_point(interval(I2.upper())));
 
 		if (overlap(pi * 0.5, I2)) {
 			r = hull(r, 1.);
@@ -1463,33 +1461,13 @@ template <class T> class interval {
 		return intersect(r, interval(-1., 1.));
 	}
 
-	friend interval cos(const interval& I) {
-		const interval pi = constants<interval>::pi();
+	friend KV_INTERVAL_HD interval cos(const interval& I) {
+		const interval pi = bounds::pi();
 		const interval pi2 = pi * 2.;
 
-		T n;
-		interval r, I2;
-
-		using std::abs;
-		if (abs(I.lower()) == std::numeric_limits<T>::infinity()) {
-			return interval(-1. , 1.);
-		}
-		if (abs(I.upper()) == std::numeric_limits<T>::infinity()) {
-			return interval(-1. , 1.);
-		}
-
-		I2 = I;
-		while (I2.lower() <= -pi.upper() || I2.lower() >= pi.upper()) {
-			using std::floor;
-			n = floor((I2.lower() / pi2.lower()) + 0.5);
-			I2 -= n * pi2;
-		}
-
-		if ((interval(I2.upper()) - I2.lower()).lower() >= pi2.upper()) {
-			return interval(-1., 1.);
-		}
-
-		r = hull(cos_point(interval(I2.lower())), cos_point(interval(I2.upper())));
+		interval I2 = I;
+		if (!reduce_period(I2, pi2)) return interval(-1., 1.);
+		interval r = hull(cos_point(interval(I2.lower())), cos_point(interval(I2.upper())));
 
 		if (in(0., I2)) {
 			r = hull(r, 1.);
@@ -1514,31 +1492,16 @@ template <class T> class interval {
 		return intersect(r, interval(-1., 1.));
 	}
 
-	static interval tan_point(const T& x) {
+	KV_INTERVAL_MATH static interval tan_point(const T& x) {
 		return sin_point(interval(x)) / cos_point(interval(x));
 	}
 
-	friend interval tan(const interval& I) {
-		const interval pi = constants<interval>::pi();
+	friend KV_INTERVAL_HD interval tan(const interval& I) {
+		const interval pi = bounds::pi();
 		const interval pih = pi * 0.5;
 
-		T n;
-		interval I2;
-
-		using std::abs;
-		if (abs(I.lower()) == std::numeric_limits<T>::infinity()) {
-			return whole();
-		}
-		if (abs(I.upper()) == std::numeric_limits<T>::infinity()) {
-			return whole();
-		}
-
-		I2 = I;
-		while (I2.lower() <= -pih.upper() || I2.lower() >= pih.upper()) {
-			using std::floor;
-			n = floor((I2.lower() / pi.lower()) + 0.5);
-			I2 -= n * pi;
-		}
+		interval I2 = I;
+		if (!reduce_period(I2, pi)) return whole();
 
 		if (I2.upper() >= pih.upper()) {
 			return whole();
@@ -1547,7 +1510,7 @@ template <class T> class interval {
 		return interval(tan_point(I2.lower()).lower(), tan_point(I2.upper()).upper());
 	}
 
-	static interval atan_origin(const interval& I) {
+	KV_INTERVAL_MATH static interval atan_origin(const interval& I) {
 		interval tmp;
 		interval r, y;
 		int i;
@@ -1574,8 +1537,8 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval atan_point(const T& x) {
-		const interval pi = constants<interval>::pi();
+	KV_INTERVAL_MATH static interval atan_point(const T& x) {
+		const interval pi = bounds::pi();
 
 		interval I = interval(x);
 
@@ -1594,15 +1557,15 @@ template <class T> class interval {
 		return pi * 0.5 - atan_origin(1. / I);
 	}
 
-	friend interval atan(const interval& I) {
+	friend KV_INTERVAL_HD interval atan(const interval& I) {
 		return interval(atan_point(I.lower()).lower(), atan_point(I.upper()).upper());
 	}
 
-	static interval asin_point(const T& x) {
-		const interval pih = constants<interval>::pi() * 0.5;
+	KV_INTERVAL_MATH static interval asin_point(const T& x) {
+		const interval pih = bounds::pi() * 0.5;
 
 		if (x < -1. || x > 1.) {
-			throw std::domain_error("interval: asin domain error");
+			return invalid_domain("interval: asin domain error");
 		}
 		if (x == 1) return pih;
 		if (x == -1) return -pih;
@@ -1618,12 +1581,12 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval asin(const interval& I) {
+	friend KV_INTERVAL_HD interval asin(const interval& I) {
 		return interval(asin_point(I.lower()).lower(), asin_point(I.upper()).upper());
 	}
 
-	static interval pih_m_atan_point(const interval& I) {
-		const interval pi = constants<interval>::pi();
+	KV_INTERVAL_MATH static interval pih_m_atan_point(const interval& I) {
+		const interval pi = bounds::pi();
 
 		if (I.lower() < -(std::sqrt(2.) + 1.)) {
 			return pi + atan_origin(1. / I);
@@ -1640,11 +1603,11 @@ template <class T> class interval {
 		return atan_origin(1. / I);
 	}
 
-	static interval acos_point(const T& x) {
-		const interval pi = constants<interval>::pi();
+	KV_INTERVAL_MATH static interval acos_point(const T& x) {
+		const interval pi = bounds::pi();
 
 		if (x < -1. || x > 1.) {
-			throw std::domain_error("interval: acos domain error");
+			return invalid_domain("interval: acos domain error");
 		}
 		if (x == 1.) return interval(0.);
 		if (x == -1.) return pi;
@@ -1660,12 +1623,12 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval acos(const interval& I) {
+	friend KV_INTERVAL_HD interval acos(const interval& I) {
 		return interval(acos_point(I.upper()).lower(), acos_point(I.lower()).upper());
 	}
 
-	static interval atan2_point(const T& y, const T& x) {
-		const interval pi = constants<interval>::pi();
+	KV_INTERVAL_MATH static interval atan2_point(const T& y, const T& x) {
+		const interval pi = bounds::pi();
 
 		interval Ix = interval(x);
 		interval Iy = interval(y);
@@ -1686,8 +1649,8 @@ template <class T> class interval {
 		return -pi * 0.5 - atan(Ix / Iy);
 	}
 
-	friend interval atan2(const interval& Iy, const interval& Ix) {
-		const interval pi = constants<interval>::pi();
+	friend KV_INTERVAL_HD interval atan2(const interval& Iy, const interval& Ix) {
+		const interval pi = bounds::pi();
 
 		if (zero_in(Ix)) {
 			if (zero_in(Iy)) {
@@ -1728,9 +1691,9 @@ template <class T> class interval {
 		}
 	}
 
-	static interval sinh_origin(const T& x) {
+	KV_INTERVAL_MATH static interval sinh_origin(const T& x) {
 		// cosh(0.5) = (exp(0.5)+exp(-0.5))/2
-		const interval exph = sqrt(constants<interval>::e());
+		const interval exph = sqrt(bounds::e());
 		const interval coshh = (exph + 1. / exph) * 0.5;
 
 		interval tmp;
@@ -1756,7 +1719,7 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval sinh_point(const T& x) {
+	KV_INTERVAL_MATH static interval sinh_point(const T& x) {
 		interval tmp;
 		if (x >= -0.5 && x <= 0.5) {
 			return sinh_origin(x);
@@ -1769,11 +1732,11 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval sinh(const interval& I) {
+	friend KV_INTERVAL_HD interval sinh(const interval& I) {
 		return interval(sinh_point(I.lower()).lower(), sinh_point(I.upper()).upper());
 	}
 
-	static interval cosh_point(const T& x) {
+	KV_INTERVAL_MATH static interval cosh_point(const T& x) {
 		interval tmp;
 		if (x >= 0.) {
 			tmp = exp_point(x);
@@ -1784,7 +1747,7 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval cosh(const interval& I) {
+	friend KV_INTERVAL_HD interval cosh(const interval& I) {
 		interval r;
 		r = hull(cosh_point(I.lower()), cosh_point(I.upper()));
 		if (zero_in(I)) {
@@ -1793,7 +1756,7 @@ template <class T> class interval {
 		return r;
 	}
 
-	static interval tanh_point(const T& x) {
+	KV_INTERVAL_MATH static interval tanh_point(const T& x) {
 		if (x > 0.5) {
 			return 1. - 2. / (1. + exp_point(2. * x));
 		} else if (x < -0.5) {
@@ -1803,11 +1766,11 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval tanh(const interval& I) {
+	friend KV_INTERVAL_HD interval tanh(const interval& I) {
 		return interval(tanh_point(I.lower()).lower(), tanh_point(I.upper()).upper());
 	}
 
-	static interval asinh_point(const T& x) {
+	KV_INTERVAL_MATH static interval asinh_point(const T& x) {
 		if (x < -0.5) {
 			return -log(-x + sqrt(1. + interval(x) * x));
 		} else if (x <= 0.5) {
@@ -1817,13 +1780,13 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval asinh(const interval& I) {
+	friend KV_INTERVAL_HD interval asinh(const interval& I) {
 		return interval(asinh_point(I.lower()).lower(), asinh_point(I.upper()).upper());
 	}
 
-	static interval acosh_point(const T& x) {
+	KV_INTERVAL_MATH static interval acosh_point(const T& x) {
 		if (x < 1.) {
-			throw std::domain_error("interval: acosh domain error");
+			return invalid_domain("interval: acosh domain error");
 		}
 		if (x == 1.) {
 			return interval(0.);
@@ -1835,13 +1798,13 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval acosh(const interval& I) {
+	friend KV_INTERVAL_HD interval acosh(const interval& I) {
 		return interval(acosh_point(I.lower()).lower(), acosh_point(I.upper()).upper());
 	}
 
-	static interval atanh_point(const T& x) {
+	KV_INTERVAL_MATH static interval atanh_point(const T& x) {
 		if (x < -1. || x > 1.) {
-			throw std::domain_error("interval: atanh domain error");
+			return invalid_domain("interval: atanh domain error");
 		}
 		if (x == -1.) return interval(-std::numeric_limits<T>::infinity(), -(std::numeric_limits<T>::max)());
 		if (x == 1.) return interval((std::numeric_limits<T>::max)(), std::numeric_limits<T>::infinity());
@@ -1854,7 +1817,7 @@ template <class T> class interval {
 		}
 	}
 
-	friend interval atanh(const interval& I) {
+	friend KV_INTERVAL_HD interval atanh(const interval& I) {
 		return interval(atanh_point(I.lower()).lower(), atanh_point(I.upper()).upper());
 	}
 };
@@ -1952,5 +1915,6 @@ template <class T> struct constants< interval<T> > {
 
 } // namespace kv
 
+#undef KV_INTERVAL_MATH
 #undef KV_INTERVAL_HD
 #endif // INTERVAL_HPP

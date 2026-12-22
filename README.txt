@@ -30,8 +30,7 @@ For double-double arithmetic include <kv/dd.hpp>. For interval<dd> include
 <kv/interval.hpp>, <kv/dd.hpp>, then <kv/rdd.hpp>. Device support covers
 numeric construction, arithmetic (+, -, *, /), and sqrt. Supply normalized
 dd operands. Keep fast math disabled. A negative square root returns NaN
-on the device. String conversion and transcendental functions remain host
-operations.
+on the device. String conversion remains a host operation.
 
 The test compares both words and interval bounds against a 256-bit CPU
 reference. Compile the reference separately to keep CPU intrinsics out of
@@ -39,3 +38,19 @@ the CUDA translation unit:
     c++ -std=c++17 -O2 -I. -c test/cuda-dd-reference.cc -o /tmp/kv-ref.o
     nvcc -std=c++17 -O2 -arch=native -I. test/cuda-dd.cu /tmp/kv-ref.o -o /tmp/kv-dd
     /tmp/kv-dd
+
+
+CUDA elementary functions
+-------------------------
+For dd, interval<float>, interval<double> and interval<dd>, call exp, expm1,
+log, log1p, pow, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh,
+asinh, acosh and atanh unqualified so argument-dependent lookup finds kv.
+For example, use log1p(exp(x)). The host and device share the mathematical
+implementation. The device uses binary constants and directed operations.
+Use finite inputs in the function domain. The dd trigonometric reduction
+uses an int period count and is intended for moderate arguments.
+
+Run the comparison with 256-bit Boost.Multiprecision on the host:
+    c++ -std=c++17 -O2 -I. -c test/cuda-transcendental-reference.cc -o /tmp/kv-trans-ref.o
+    nvcc -std=c++17 --expt-relaxed-constexpr -O2 -arch=native -I. test/cuda-transcendental.cu /tmp/kv-trans-ref.o -o /tmp/kv-trans
+    /tmp/kv-trans
