@@ -34,10 +34,22 @@
 #endif
 
 
+#if defined(__CUDACC__) || defined(__CUDA__)
+#define KV_DD_HD __host__ __device__
+#else
+#define KV_DD_HD
+#endif
+
 namespace kv {
 
 
 class dd;
+} // namespace kv
+
+// CUDA cmath probes numeric_limits during overload resolution inside dd.
+namespace std { template <> class numeric_limits<kv::dd>; }
+
+namespace kv {
 
 template <class C> struct convertible<C, dd> {
 	static const bool value = boost::is_arithmetic<C>::value || boost::is_same<C, dd>::value || boost::is_convertible<C, std::string>::value;
@@ -57,14 +69,14 @@ class dd {
 	double a2;
 
 
-	static void fasttwosum(const double& a, const double& b, double& x, double& y) {
+	KV_DD_HD static void fasttwosum(const double& a, const double& b, double& x, double& y) {
 		double tmp;
 		x = a + b;
 		tmp = x - a;
 		y = b - tmp;
 	}
 
-	static void twosum(const double& a, const double& b, double& x, double& y) {
+	KV_DD_HD static void twosum(const double& a, const double& b, double& x, double& y) {
 		double tmp;
 
 		x = a + b;
@@ -86,10 +98,15 @@ class dd {
 		y = a - x;
 	}
 
-#if KV_USE_TPFMA == 1
-	static void twoproduct(const double& a, const double& b, double& x, double& y) {
+#if defined(__CUDA_ARCH__) || KV_USE_TPFMA == 1
+	KV_DD_HD static void twoproduct(const double& a, const double& b, double& x, double& y) {
+#ifdef __CUDA_ARCH__
+		x = __dmul_rn(a, b);
+		y = __fma_rn(a, b, -x);
+#else
 		x = a * b;
 		y = fma(a, b, -x);
+#endif
 	}
 #else // KV_USE_TPFMA
 	static void twoproduct(const double& a, const double& b, double& x, double& y) {
@@ -127,17 +144,17 @@ class dd {
 	}
 #endif // KV_USE_TPFMA
 
-	dd() {
+	KV_DD_HD dd() {
 		a1 = 0.;
 		a2 = 0.;
 	}
 
-	template <class C> explicit dd(const C& x, typename boost::enable_if_c< acceptable_n<C, dd>::value >::type* =0) {
+	template <class C> KV_DD_HD explicit dd(const C& x, typename boost::enable_if_c< acceptable_n<C, dd>::value >::type* =0) {
 		a1 = x;
 		a2 = 0.;
 	}
 
-	template <class C1, class C2> dd(const C1& x, const C2& y, typename boost::enable_if_c< acceptable_n<C1, dd>::value && acceptable_n<C2, dd>::value >::type* =0) {
+	template <class C1, class C2> KV_DD_HD dd(const C1& x, const C2& y, typename boost::enable_if_c< acceptable_n<C1, dd>::value && acceptable_n<C2, dd>::value >::type* =0) {
 		a1 = x;
 		a2 = y;
 	}
@@ -146,7 +163,7 @@ class dd {
 		conv_dd::stringtodd(x, a1, a2);
 	}
 
-	template <class C> typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator=(const C& x) {
+	template <class C> KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator=(const C& x) {
 		a1 = x;
 		a2 = 0.;
 		return *this;
@@ -157,7 +174,7 @@ class dd {
 		return *this;
 	}
 
-	friend dd operator+(const dd& x, const dd& y) {
+	friend KV_DD_HD dd operator+(const dd& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		twosum(x.a1, y.a1, z1, z2);
@@ -173,7 +190,7 @@ class dd {
 		return dd(z3, z4);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator+(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator+(const dd& x, const C& y) {
 		double z1, z2, z3, z4;
 
 		twosum(x.a1, y, z1, z2);
@@ -193,7 +210,7 @@ class dd {
 		return x + dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator+(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator+(const C& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		twosum(x, y.a1, z1, z2);
@@ -213,12 +230,12 @@ class dd {
 		return dd(x) + y;
 	}
 
-	friend dd& operator+=(dd& x, const dd& y) {
+	friend KV_DD_HD dd& operator+=(dd& x, const dd& y) {
 		x = x + y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator+=(dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator+=(dd& x, const C& y) {
 		x = x + y;
 		return x;
 	}
@@ -228,7 +245,7 @@ class dd {
 		return x;
 	}
 
-	friend dd operator-(const dd& x, const dd& y) {
+	friend KV_DD_HD dd operator-(const dd& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		twosum(x.a1, -y.a1, z1, z2);
@@ -244,7 +261,7 @@ class dd {
 		return dd(z3, z4);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator-(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator-(const dd& x, const C& y) {
 		double z1, z2, z3, z4;
 
 		twosum(x.a1, -y, z1, z2);
@@ -264,7 +281,7 @@ class dd {
 		return x - dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator-(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator-(const C& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		twosum(x, -y.a1, z1, z2);
@@ -284,12 +301,12 @@ class dd {
 		return dd(x) - y;
 	}
 
-	friend dd& operator-=(dd& x, const dd& y) {
+	friend KV_DD_HD dd& operator-=(dd& x, const dd& y) {
 		x = x - y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator-=(dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator-=(dd& x, const C& y) {
 		x = x - y;
 		return x;
 	}
@@ -299,7 +316,7 @@ class dd {
 		return x;
 	}
 
-	friend dd operator-(const dd& x) {
+	friend KV_DD_HD dd operator-(const dd& x) {
 		dd r;
 
 		r.a1 = - x.a1;
@@ -308,7 +325,7 @@ class dd {
 		return r;
 	}
 
-	friend dd operator*(const dd& x, const dd& y) {
+	friend KV_DD_HD dd operator*(const dd& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		twoproduct(x.a1, y.a1, z1, z2);
@@ -331,7 +348,7 @@ class dd {
 		return dd(z3, z4);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator*(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator*(const dd& x, const C& y) {
 		double z1, z2, z3, z4;
 
 		twoproduct(x.a1, y, z1, z2);
@@ -351,7 +368,7 @@ class dd {
 		return x * dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator*(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator*(const C& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		twoproduct(x, y.a1, z1, z2);
@@ -371,12 +388,12 @@ class dd {
 		return dd(x) * y;
 	}
 
-	friend dd& operator*=(dd& x, const dd& y) {
+	friend KV_DD_HD dd& operator*=(dd& x, const dd& y) {
 		x = x * y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator*=(dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator*=(dd& x, const C& y) {
 		x = x * y;
 		return x;
 	}
@@ -386,7 +403,7 @@ class dd {
 		return x;
 	}
 
-	friend dd operator/(const dd& x, const dd& y) {
+	friend KV_DD_HD dd operator/(const dd& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		z1 = x.a1 / y.a1;
@@ -413,7 +430,7 @@ class dd {
 		return dd(z3, z4);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator/(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator/(const dd& x, const C& y) {
 		double z1, z2, z3, z4;
 
 		z1 = x.a1 / y;
@@ -443,7 +460,7 @@ class dd {
 		return x / dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator/(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd >::type operator/(const C& x, const dd& y) {
 		double z1, z2, z3, z4;
 
 		z1 = x / y.a1;
@@ -473,12 +490,12 @@ class dd {
 		return dd(x) / y;
 	}
 
-	friend dd& operator/=(dd& x, const dd& y) {
+	friend KV_DD_HD dd& operator/=(dd& x, const dd& y) {
 		x = x / y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator/=(dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, dd& >::type operator/=(dd& x, const C& y) {
 		x = x / y;
 		return x;
 	}
@@ -508,11 +525,15 @@ class dd {
 	}
 
 #if DD_NEW_SQRT == 1
-	friend dd sqrt(const dd& x) {
+	friend KV_DD_HD dd sqrt(const dd& x) {
 		double z1, z2, z3, z4;
 
 		if (x < 0.) {
+#ifdef __CUDA_ARCH__
+			return dd(std::numeric_limits<double>::quiet_NaN());
+#else
 			throw std::domain_error("dd: sqrt of negative value");
+#endif
                 }
 
 		if (x == 0.) return dd(0.);
@@ -528,11 +549,15 @@ class dd {
 		return dd(z3, z4);
 	}
 #else
-	friend dd sqrt(const dd& x) {
+	friend KV_DD_HD dd sqrt(const dd& x) {
 		dd r;
 
 		if (x < 0.) {
+#ifdef __CUDA_ARCH__
+			return dd(std::numeric_limits<double>::quiet_NaN());
+#else
 			throw std::domain_error("dd: sqrt of negative value");
+#endif
                 }
 
 		if (x == 0.) return dd(0.);
@@ -546,7 +571,7 @@ class dd {
 	}
 #endif
 
-	friend dd abs(const dd& x) {
+	friend KV_DD_HD dd abs(const dd& x) {
 		if (x.a1 >= 0.) {
 			return x;
 		} else {
@@ -554,14 +579,14 @@ class dd {
 		}
 	}
 
-	friend bool operator<(const dd& x, const dd& y) {
+	friend KV_DD_HD bool operator<(const dd& x, const dd& y) {
 		if (x.a1 < y.a1) return true;
 		else if (x.a1 == y.a1) {
 			return (x.a2 < y.a2);
 		} else return false; // This covers the case where a1 is NaN.
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<(const dd& x, const C& y) {
 		if (x.a1 < y) return true;
 		else if (x.a1 == y) {
 			return (x.a2 < 0.);
@@ -572,7 +597,7 @@ class dd {
 		return x < dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<(const C& x, const dd& y) {
 		if (x < y.a1) return true;
 		else if (x == y.a1) {
 			return (0. < y.a2);
@@ -583,14 +608,14 @@ class dd {
 		return dd(x) < y;
 	}
 
-	friend bool operator<=(const dd& x, const dd& y) {
+	friend KV_DD_HD bool operator<=(const dd& x, const dd& y) {
 		if (x.a1 < y.a1) return true;
 		else if (x.a1 == y.a1) {
 			return (x.a2 <= y.a2);
 		} else return false; // This covers the case where a1 is NaN.
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<=(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<=(const dd& x, const C& y) {
 		if (x.a1 < y) return true;
 		else if (x.a1 == y) {
 			return (x.a2 <= 0.);
@@ -601,7 +626,7 @@ class dd {
 		return x <= dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<=(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator<=(const C& x, const dd& y) {
 		if (x < y.a1) return true;
 		else if (x == y.a1) {
 			return (0. <= y.a2);
@@ -612,14 +637,14 @@ class dd {
 		return dd(x) <= y;
 	}
 
-	friend bool operator>(const dd& x, const dd& y) {
+	friend KV_DD_HD bool operator>(const dd& x, const dd& y) {
 		if (x.a1 > y.a1) return true;
 		else if (x.a1 == y.a1) {
 			return (x.a2 > y.a2);
 		} else return false; // This covers the case where a1 is NaN.
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>(const dd& x, const C& y) {
 		if (x.a1 > y) return true;
 		else if (x.a1 == y) {
 			return (x.a2 > 0.);
@@ -630,7 +655,7 @@ class dd {
 		return x > dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>(const C& x, const dd& y) {
 		if (x > y.a1) return true;
 		else if (x == y.a1) {
 			return (0. > y.a2);
@@ -641,14 +666,14 @@ class dd {
 		return dd(x) > y;
 	}
 
-	friend bool operator>=(const dd& x, const dd& y) {
+	friend KV_DD_HD bool operator>=(const dd& x, const dd& y) {
 		if (x.a1 > y.a1) return true;
 		else if (x.a1 == y.a1) {
 			return (x.a2 >= y.a2);
 		} else return false; // This covers the case where a1 is NaN.
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>=(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>=(const dd& x, const C& y) {
 		if (x.a1 > y) return true;
 		else if (x.a1 == y) {
 			return (x.a2 >= 0.);
@@ -659,7 +684,7 @@ class dd {
 		return x >= dd(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>=(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator>=(const C& x, const dd& y) {
 		if (x > y.a1) return true;
 		else if (x == y.a1) {
 			return (0. >= y.a2);
@@ -670,27 +695,27 @@ class dd {
 		return dd(x) >= y;
 	}
 
-	friend bool operator==(const dd& x, const dd& y) {
+	friend KV_DD_HD bool operator==(const dd& x, const dd& y) {
 		return (x.a1 == y.a1) && (x.a2 == y.a2);
 	}
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator==(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator==(const dd& x, const C& y) {
 		return (x.a1 == y) && (x.a2 == 0.);
 	}
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator==(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator==(const C& x, const dd& y) {
 		return (x == y.a1) && (0. == y.a2);
 	}
 
-	friend bool operator!=(const dd& x, const dd& y) {
+	friend KV_DD_HD bool operator!=(const dd& x, const dd& y) {
 		return (x.a1 != y.a1) || (x.a2 != y.a2);
 	}
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator!=(const dd& x, const C& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator!=(const dd& x, const C& y) {
 		return (x.a1 != y) || (x.a2 != 0.);
 	}
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator!=(const C& x, const dd& y) {
+	template <class C> friend KV_DD_HD typename boost::enable_if_c< acceptable_n<C, dd>::value, bool >::type operator!=(const C& x, const dd& y) {
 		return (x != y.a1) || (0. != y.a2);
 	}
 
-	friend dd floor(const dd& x) {
+	friend KV_DD_HD dd floor(const dd& x) {
 		double z1, z2, z3, z4;
 		z1 = std::floor(x.a1);
 		if (z1 != x.a1) {
@@ -702,7 +727,7 @@ class dd {
 		}
 	}
 
-	friend dd ceil(const dd& x) {
+	friend KV_DD_HD dd ceil(const dd& x) {
 		double z1, z2, z3, z4;
 		z1 = std::ceil(x.a1);
 		if (z1 != x.a1) {
@@ -714,7 +739,7 @@ class dd {
 		}
 	}
 
-	friend dd frexp(const dd& x, int* m) {
+	friend KV_DD_HD dd frexp(const dd& x, int* m) {
 		double z1, z2;
 		z1 = std::frexp(x.a1, m);
 		z2 = std::ldexp(x.a2, -(*m));
@@ -726,18 +751,18 @@ class dd {
 		return dd(z1, z2);
 	}
 
-	friend dd ldexp(const dd& x, int m) {
+	friend KV_DD_HD dd ldexp(const dd& x, int m) {
 		double z1, z2;
 		z1 = std::ldexp(x.a1, m);
 		z2 = std::ldexp(x.a2, m);
 		return dd(z1, z2);
 	}
 
-	operator int() const {
+	KV_DD_HD operator int() const {
 		return (int)a1;
 	}
 
-	operator double() const {
+	KV_DD_HD operator double() const {
 		return (double)a1;
 	}
 
@@ -1300,15 +1325,11 @@ template <> class numeric_limits<kv::dd> {
 	static kv::dd round_error() {
 		return infinity();
 	}
-	static kv::dd infinity() {
-		static const double tmp = numeric_limits<double>::infinity();
-		static const kv::dd tmp2(tmp, 0.);
-		return tmp2;
+	KV_DD_HD static kv::dd infinity() {
+		return kv::dd(numeric_limits<double>::infinity());
 	}
-	static kv::dd quiet_NaN() {
-		static const double tmp = numeric_limits<double>::quiet_NaN();
-		static const kv::dd tmp2(tmp, 0.);
-		return tmp2;
+	KV_DD_HD static kv::dd quiet_NaN() {
+		return kv::dd(numeric_limits<double>::quiet_NaN());
 	}
 	static kv::dd signaling_NaN() {
 		static const double tmp = numeric_limits<double>::signaling_NaN();
@@ -1316,10 +1337,8 @@ template <> class numeric_limits<kv::dd> {
 		return tmp2;
 	}
 
-	static kv::dd max() {
-		static const double tmp = numeric_limits<double>::max();
-		static const kv::dd tmp2(tmp, std::ldexp(tmp, -54));
-		return tmp2;
+	KV_DD_HD static kv::dd max() {
+		return kv::dd(numeric_limits<double>::max(), std::ldexp(numeric_limits<double>::max(), -54));
 	}
 	static kv::dd lowest() {
 		return -(max)();
@@ -1382,4 +1401,5 @@ template <> struct constants<dd> {
 };
 } // namespace kv
 
+#undef KV_DD_HD
 #endif // DD_HPP
