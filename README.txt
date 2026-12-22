@@ -25,3 +25,17 @@ arithmetic on the host. Host domain errors still throw std::domain_error.
 With Boost headers installed, run the GPU test on the local architecture:
     nvcc -std=c++17 -O2 -arch=native -I. test/cuda-interval.cu -o /tmp/kv-interval
     /tmp/kv-interval
+
+For double-double arithmetic include <kv/dd.hpp>. For interval<dd> include
+<kv/interval.hpp>, <kv/dd.hpp>, then <kv/rdd.hpp>. Device support covers
+numeric construction, arithmetic (+, -, *, /), and sqrt. Supply normalized
+dd operands. Keep fast math disabled. A negative square root returns NaN
+on the device. String conversion and transcendental functions remain host
+operations.
+
+The test compares both words and interval bounds against a 256-bit CPU
+reference. Compile the reference separately to keep CPU intrinsics out of
+the CUDA translation unit:
+    c++ -std=c++17 -O2 -I. -c test/cuda-dd-reference.cc -o /tmp/kv-ref.o
+    nvcc -std=c++17 -O2 -arch=native -I. test/cuda-dd.cu /tmp/kv-ref.o -o /tmp/kv-dd
+    /tmp/kv-dd

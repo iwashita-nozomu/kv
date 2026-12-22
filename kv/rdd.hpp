@@ -15,6 +15,25 @@
   #endif
 #endif
 
+#ifdef __CUDA_ARCH__
+#include <kv/rdd-directed.hpp>
+namespace kv {
+namespace detail {
+struct cuda_product : cuda_rounding<double> {
+	static __device__ void twoproduct_up(double a, double b, double& hi, double& lo) {
+		hi = __dmul_rn(a, b);
+		lo = __fma_ru(a, b, -hi);
+	}
+	static __device__ void twoproduct_down(double a, double b, double& hi, double& lo) {
+		hi = __dmul_rn(a, b);
+		lo = __fma_rd(a, b, -hi);
+	}
+};
+template <> struct cuda_rounding<dd> : directed_dd<cuda_product> {};
+} // namespace detail
+} // namespace kv
+#endif
+
 namespace kv {
 template <> struct constants< interval<dd> > {
 	static interval<dd> pi() {
