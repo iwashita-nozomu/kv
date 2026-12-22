@@ -15,6 +15,13 @@
 #include <kv/convert.hpp>
 #include <kv/constants.hpp>
 
+#if defined(__CUDACC__) || defined(__CUDA__)
+#include <kv/interval-cuda.hpp>
+#define KV_INTERVAL_HD __host__ __device__
+#else
+#define KV_INTERVAL_HD
+#endif
+
 
 namespace kv {
 
@@ -103,6 +110,20 @@ template <class C, class T> struct acceptable_s<C, interval<T> > {
 
 
 template <class T> class interval {
+#ifdef __CUDA_ARCH__
+	typedef detail::cuda_rounding<T> rounding;
+#else
+	typedef rop<T> rounding;
+#endif
+
+	KV_INTERVAL_HD static interval invalid_domain(const char* message) {
+#ifdef __CUDA_ARCH__
+		return interval(std::numeric_limits<T>::quiet_NaN());
+#else
+		throw std::domain_error(message);
+#endif
+	}
+
 	T inf;
 	T sup;
 
@@ -110,17 +131,17 @@ template <class T> class interval {
 
 	typedef T base_type;
 
-	interval() {
+	KV_INTERVAL_HD interval() {
 		inf = 0.;
 		sup = 0.;
 	}
 
-	template <class C> explicit interval(const C& x, typename boost::enable_if_c< acceptable_n<C, interval>::value >::type* =0) {
+	template <class C> KV_INTERVAL_HD explicit interval(const C& x, typename boost::enable_if_c< acceptable_n<C, interval>::value >::type* =0) {
 		inf = x;
 		sup = x;
 	}
 
-	template <class C1, class C2> interval(const C1& x, const C2& y, typename boost::enable_if_c< acceptable_n<C1, interval>::value && acceptable_n<C2, interval>::value >::type* =0) {
+	template <class C1, class C2> KV_INTERVAL_HD interval(const C1& x, const C2& y, typename boost::enable_if_c< acceptable_n<C1, interval>::value && acceptable_n<C2, interval>::value >::type* =0) {
 		inf = x;
 		sup = y;
 	}
@@ -135,7 +156,7 @@ template <class T> class interval {
 		sup = rop<T>::fromstring_up(y);
 	}
 
-	template <class C> typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator=(const C& x) {
+	template <class C> KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator=(const C& x) {
 		inf = x;
 		sup = x;
 		return *this;
@@ -154,24 +175,24 @@ template <class T> class interval {
 		return *this;
 	}
 
-	friend interval operator+(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval operator+(const interval& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
-		r.inf = rop<T>::add_down(x.inf, y.inf);
-		r.sup = rop<T>::add_up(x.sup, y.sup);
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::add_down(x.inf, y.inf);
+		r.sup = rounding::add_up(x.sup, y.sup);
+		rounding::end();
 
 		return r;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator+(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator+(const interval& x, const C& y) {
 		interval r;
 
-		rop<T>::begin();
-		r.inf = rop<T>::add_down(x.inf, T(y));
-		r.sup = rop<T>::add_up(x.sup, T(y));
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::add_down(x.inf, T(y));
+		r.sup = rounding::add_up(x.sup, T(y));
+		rounding::end();
 		return r;
 	}
 
@@ -179,13 +200,13 @@ template <class T> class interval {
 		return x + interval(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator+(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator+(const C& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
-		r.inf = rop<T>::add_down(T(x), y.inf);
-		r.sup = rop<T>::add_up(T(x), y.sup);
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::add_down(T(x), y.inf);
+		r.sup = rounding::add_up(T(x), y.sup);
+		rounding::end();
 
 		return r;
 	}
@@ -194,17 +215,17 @@ template <class T> class interval {
 		return interval(x) + y;
 	}
 
-	friend interval& operator+=(interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval& operator+=(interval& x, const interval& y) {
 		x = x + y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator+=(interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator+=(interval& x, const C& y) {
 
-		rop<T>::begin();
-		x.inf = rop<T>::add_down(x.inf, T(y));
-		x.sup = rop<T>::add_up(x.sup, T(y));
-		rop<T>::end();
+		rounding::begin();
+		x.inf = rounding::add_down(x.inf, T(y));
+		x.sup = rounding::add_up(x.sup, T(y));
+		rounding::end();
 
 		return x;
 	}
@@ -214,24 +235,24 @@ template <class T> class interval {
 		return x;
 	}
 
-	friend interval operator-(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval operator-(const interval& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
-		r.inf = rop<T>::sub_down(x.inf, y.sup);
-		r.sup = rop<T>::sub_up(x.sup, y.inf);
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::sub_down(x.inf, y.sup);
+		r.sup = rounding::sub_up(x.sup, y.inf);
+		rounding::end();
 
 		return r;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator-(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator-(const interval& x, const C& y) {
 		interval r;
 
-		rop<T>::begin();
-		r.inf = rop<T>::sub_down(x.inf, T(y));
-		r.sup = rop<T>::sub_up(x.sup, T(y));
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::sub_down(x.inf, T(y));
+		r.sup = rounding::sub_up(x.sup, T(y));
+		rounding::end();
 
 		return r;
 	}
@@ -240,13 +261,13 @@ template <class T> class interval {
 		return x - interval(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator-(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator-(const C& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
-		r.inf = rop<T>::sub_down(T(x), y.sup);
-		r.sup = rop<T>::sub_up(T(x), y.inf);
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::sub_down(T(x), y.sup);
+		r.sup = rounding::sub_up(T(x), y.inf);
+		rounding::end();
 
 		return r;
 	}
@@ -255,17 +276,17 @@ template <class T> class interval {
 		return interval(x) - y;
 	}
 
-	friend interval& operator-=(interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval& operator-=(interval& x, const interval& y) {
 		x = x - y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator-=(interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator-=(interval& x, const C& y) {
 
-		rop<T>::begin();
-		x.inf = rop<T>::sub_down(x.inf, T(y));
-		x.sup = rop<T>::sub_up(x.sup, T(y));
-		rop<T>::end();
+		rounding::begin();
+		x.inf = rounding::sub_down(x.inf, T(y));
+		x.sup = rounding::sub_up(x.sup, T(y));
+		rounding::end();
 
 		return x;
 	}
@@ -275,7 +296,7 @@ template <class T> class interval {
 		return x;
 	}
 
-	friend interval operator-(const interval& x) {
+	friend KV_INTERVAL_HD interval operator-(const interval& x) {
 		interval r;
 
 		r.sup = - x.inf;
@@ -284,11 +305,11 @@ template <class T> class interval {
 		return r;
 	}
 
-	friend interval operator*(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval operator*(const interval& x, const interval& y) {
 		interval r;
 		T tmp;
 
-		rop<T>::begin();
+		rounding::begin();
 		if (x.inf >= 0.) {
 			if (x.sup == 0.) {
 				r = interval(0., 0.);
@@ -297,15 +318,15 @@ template <class T> class interval {
 					if (y.sup == 0.) {
 						r = interval(0., 0.);
 					} else {
-						r.inf = rop<T>::mul_down(x.inf, y.inf);
-						r.sup = rop<T>::mul_up(x.sup, y.sup);
+						r.inf = rounding::mul_down(x.inf, y.inf);
+						r.sup = rounding::mul_up(x.sup, y.sup);
 					}
 				} else if (y.sup <= 0.) {
-					r.inf = rop<T>::mul_down(x.sup, y.inf);
-					r.sup = rop<T>::mul_up(x.inf, y.sup);
+					r.inf = rounding::mul_down(x.sup, y.inf);
+					r.sup = rounding::mul_up(x.inf, y.sup);
 				} else {
-					r.inf = rop<T>::mul_down(x.sup, y.inf);
-					r.sup = rop<T>::mul_up(x.sup, y.sup);
+					r.inf = rounding::mul_down(x.sup, y.inf);
+					r.sup = rounding::mul_up(x.sup, y.sup);
 				}
 			}
 		} else if (x.sup <= 0.) {
@@ -313,55 +334,55 @@ template <class T> class interval {
 				if (y.sup == 0.) {
 					r = interval(0., 0.);
 				} else {
-					r.inf = rop<T>::mul_down(x.inf, y.sup);
-					r.sup = rop<T>::mul_up(x.sup, y.inf);
+					r.inf = rounding::mul_down(x.inf, y.sup);
+					r.sup = rounding::mul_up(x.sup, y.inf);
 				}
 			} else if (y.sup <= 0.) {
-				r.inf = rop<T>::mul_down(x.sup, y.sup);
-				r.sup = rop<T>::mul_up(x.inf, y.inf);
+				r.inf = rounding::mul_down(x.sup, y.sup);
+				r.sup = rounding::mul_up(x.inf, y.inf);
 			} else {
-				r.inf = rop<T>::mul_down(x.inf, y.sup);
-				r.sup = rop<T>::mul_up(x.inf, y.inf);
+				r.inf = rounding::mul_down(x.inf, y.sup);
+				r.sup = rounding::mul_up(x.inf, y.inf);
 			}
 		} else {
 			if (y.inf >= 0.) {
 				if (y.sup == 0.) {
 					r = interval(0., 0.);
 				} else {
-					r.inf = rop<T>::mul_down(x.inf, y.sup);
-					r.sup = rop<T>::mul_up(x.sup, y.sup);
+					r.inf = rounding::mul_down(x.inf, y.sup);
+					r.sup = rounding::mul_up(x.sup, y.sup);
 				}
 			} else if (y.sup <= 0.) {
-				r.inf = rop<T>::mul_down(x.sup, y.inf);
-				r.sup = rop<T>::mul_up(x.inf, y.inf);
+				r.inf = rounding::mul_down(x.sup, y.inf);
+				r.sup = rounding::mul_up(x.inf, y.inf);
 			} else {
-				r.inf = rop<T>::mul_down(x.inf, y.sup);
-				tmp = rop<T>::mul_down(x.sup, y.inf);
+				r.inf = rounding::mul_down(x.inf, y.sup);
+				tmp = rounding::mul_down(x.sup, y.inf);
 				if (tmp < r.inf) r.inf = tmp;
-				r.sup = rop<T>::mul_up(x.inf, y.inf);
-				tmp = rop<T>::mul_up(x.sup, y.sup);
+				r.sup = rounding::mul_up(x.inf, y.inf);
+				tmp = rounding::mul_up(x.sup, y.sup);
 				if (tmp > r.sup) r.sup = tmp;
 			}
 		}
-		rop<T>::end();
+		rounding::end();
 
 		return r;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator*(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator*(const interval& x, const C& y) {
 		interval r;
 
-		rop<T>::begin();
+		rounding::begin();
 		if (y > 0.) {
-			r.inf = rop<T>::mul_down(x.inf, T(y));
-			r.sup = rop<T>::mul_up(x.sup, T(y));
+			r.inf = rounding::mul_down(x.inf, T(y));
+			r.sup = rounding::mul_up(x.sup, T(y));
 		} else if (y < 0.) {
-			r.inf = rop<T>::mul_down(x.sup, T(y));
-			r.sup = rop<T>::mul_up(x.inf, T(y));
+			r.inf = rounding::mul_down(x.sup, T(y));
+			r.sup = rounding::mul_up(x.inf, T(y));
 		} else {
 			r = interval(0., 0.);
 		}
-		rop<T>::end();
+		rounding::end();
 
 		return r;
 	}
@@ -370,20 +391,20 @@ template <class T> class interval {
 		return x * interval(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator*(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator*(const C& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
+		rounding::begin();
 		if (x > 0.) {
-			r.inf = rop<T>::mul_down(T(x), y.inf);
-			r.sup = rop<T>::mul_up(T(x), y.sup);
+			r.inf = rounding::mul_down(T(x), y.inf);
+			r.sup = rounding::mul_up(T(x), y.sup);
 		} else if (x < 0.) {
-			r.inf = rop<T>::mul_down(T(x), y.sup);
-			r.sup = rop<T>::mul_up(T(x), y.inf);
+			r.inf = rounding::mul_down(T(x), y.sup);
+			r.sup = rounding::mul_up(T(x), y.inf);
 		} else {
 			r = interval(0., 0.);
 		}
-		rop<T>::end();
+		rounding::end();
 
 		return r;
 	}
@@ -392,12 +413,12 @@ template <class T> class interval {
 		return interval(x) * y;
 	}
 
-	friend interval& operator*=(interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval& operator*=(interval& x, const interval& y) {
 		x = x * y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator*=(interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator*=(interval& x, const C& y) {
 		x = x * y;
 		return x;
 	}
@@ -407,56 +428,56 @@ template <class T> class interval {
 		return x;
 	}
 
-	friend interval operator/(const interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval operator/(const interval& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
+		rounding::begin();
 		if (y.inf > 0.) {
 			if (x.inf >= 0.) {
-				r.inf = rop<T>::div_down(x.inf, y.sup);
-				r.sup = rop<T>::div_up(x.sup, y.inf);
+				r.inf = rounding::div_down(x.inf, y.sup);
+				r.sup = rounding::div_up(x.sup, y.inf);
 			} else if (x.sup <= 0.) {
-				r.inf = rop<T>::div_down(x.inf, y.inf);
-				r.sup = rop<T>::div_up(x.sup, y.sup);
+				r.inf = rounding::div_down(x.inf, y.inf);
+				r.sup = rounding::div_up(x.sup, y.sup);
 			} else {
-				r.inf = rop<T>::div_down(x.inf, y.inf);
-				r.sup = rop<T>::div_up(x.sup, y.inf);
+				r.inf = rounding::div_down(x.inf, y.inf);
+				r.sup = rounding::div_up(x.sup, y.inf);
 			}
 		} else if (y.sup < 0.) {
 			if (x.inf >= 0.) {
-				r.inf = rop<T>::div_down(x.sup, y.sup);
-				r.sup = rop<T>::div_up(x.inf, y.inf);
+				r.inf = rounding::div_down(x.sup, y.sup);
+				r.sup = rounding::div_up(x.inf, y.inf);
 			} else if (x.sup <= 0.) {
-				r.inf = rop<T>::div_down(x.sup, y.inf);
-				r.sup = rop<T>::div_up(x.inf, y.sup);
+				r.inf = rounding::div_down(x.sup, y.inf);
+				r.sup = rounding::div_up(x.inf, y.sup);
 			} else {
-				r.inf = rop<T>::div_down(x.sup, y.sup);
-				r.sup = rop<T>::div_up(x.inf, y.sup);
+				r.inf = rounding::div_down(x.sup, y.sup);
+				r.sup = rounding::div_up(x.inf, y.sup);
 			}
 		} else {
-			rop<T>::end();
-			throw std::domain_error("interval: division by 0");
+			rounding::end();
+			return invalid_domain("interval: division by 0");
 		}
-		rop<T>::end();
+		rounding::end();
 
 		return r;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator/(const interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator/(const interval& x, const C& y) {
 		interval r;
 
-		rop<T>::begin();
+		rounding::begin();
 		if (y > 0.) {
-			r.inf = rop<T>::div_down(x.inf, T(y));
-			r.sup = rop<T>::div_up(x.sup, T(y));
+			r.inf = rounding::div_down(x.inf, T(y));
+			r.sup = rounding::div_up(x.sup, T(y));
 		} else if (y < 0.) {
-			r.inf = rop<T>::div_down(x.sup, T(y));
-			r.sup = rop<T>::div_up(x.inf, T(y));
+			r.inf = rounding::div_down(x.sup, T(y));
+			r.sup = rounding::div_up(x.inf, T(y));
 		} else {
-			rop<T>::end();
-			throw std::domain_error("interval: division by 0");
+			rounding::end();
+			return invalid_domain("interval: division by 0");
 		}
-		rop<T>::end();
+		rounding::end();
 
 		return r;
 	}
@@ -465,23 +486,23 @@ template <class T> class interval {
 		return x / interval(y);
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator/(const C& x, const interval& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval >::type operator/(const C& x, const interval& y) {
 		interval r;
 
-		rop<T>::begin();
+		rounding::begin();
 		if (y.inf > 0. || y.sup < 0.) {
 			if (x >= 0.) {
-				r.inf = rop<T>::div_down(T(x), y.sup);
-				r.sup = rop<T>::div_up(T(x), y.inf);
+				r.inf = rounding::div_down(T(x), y.sup);
+				r.sup = rounding::div_up(T(x), y.inf);
 			} else {
-				r.inf = rop<T>::div_down(T(x), y.inf);
-				r.sup = rop<T>::div_up(T(x), y.sup);
+				r.inf = rounding::div_down(T(x), y.inf);
+				r.sup = rounding::div_up(T(x), y.sup);
 			}
 		} else {
-			rop<T>::end();
-			throw std::domain_error("interval: division by 0");
+			rounding::end();
+			return invalid_domain("interval: division by 0");
 		}
-		rop<T>::end();
+		rounding::end();
 
 		return r;
 	}
@@ -490,12 +511,12 @@ template <class T> class interval {
 		return interval(x) / y;
 	}
 
-	friend interval& operator/=(interval& x, const interval& y) {
+	friend KV_INTERVAL_HD interval& operator/=(interval& x, const interval& y) {
 		x = x / y;
 		return x;
 	}
 
-	template <class C> friend typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator/=(interval& x, const C& y) {
+	template <class C> friend KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C, interval>::value, interval& >::type operator/=(interval& x, const C& y) {
 		x = x / y;
 		return x;
 	}
@@ -514,35 +535,35 @@ template <class T> class interval {
 		return s;
 	}
 
-	friend interval sqrt(const interval& x) {
+	friend KV_INTERVAL_HD interval sqrt(const interval& x) {
 		interval r;
 
 		if (x.inf < 0.) {
-			throw std::domain_error("interval: sqrt of negative value");
+			return invalid_domain("interval: sqrt of negative value");
 		}
 
-		rop<T>::begin();
-		r.inf = rop<T>::sqrt_down(x.inf);
-		r.sup = rop<T>::sqrt_up(x.sup);
-		rop<T>::end();
+		rounding::begin();
+		r.inf = rounding::sqrt_down(x.inf);
+		r.sup = rounding::sqrt_up(x.sup);
+		rounding::end();
 
 		return r;
 	}
 
-	const T& lower() const {
+	KV_INTERVAL_HD const T& lower() const {
 		return inf;
 	}
-	const T& upper() const {
+	KV_INTERVAL_HD const T& upper() const {
 		return sup;
 	}
-	T& lower() {
+	KV_INTERVAL_HD T& lower() {
 		return inf;
 	}
-	T& upper() {
+	KV_INTERVAL_HD T& upper() {
 		return sup;
 	}
 
-	template <class C1, class C2> typename boost::enable_if_c< acceptable_n<C1, interval>::value && acceptable_n<C2, interval>::value, void >::type assign(const C1& x, const C2& y) {
+	template <class C1, class C2> KV_INTERVAL_HD typename boost::enable_if_c< acceptable_n<C1, interval>::value && acceptable_n<C2, interval>::value, void >::type assign(const C1& x, const C2& y) {
 		inf = x;
 		sup = y;
 	}
@@ -1931,4 +1952,5 @@ template <class T> struct constants< interval<T> > {
 
 } // namespace kv
 
+#undef KV_INTERVAL_HD
 #endif // INTERVAL_HPP
