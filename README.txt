@@ -54,3 +54,22 @@ Run the comparison with 256-bit Boost.Multiprecision on the host:
     c++ -std=c++17 -O2 -I. -c test/cuda-transcendental-reference.cc -o /tmp/kv-trans-ref.o
     nvcc -std=c++17 --expt-relaxed-constexpr -O2 -arch=native -I. test/cuda-transcendental.cu /tmp/kv-trans-ref.o -o /tmp/kv-trans
     /tmp/kv-trans
+
+Scalar differentials
+--------------------
+Include <kv/differential.hpp> alongside the scalar headers. For a unary
+real function f, scalar_differential(f, x, h) evaluates f'(x) * h using
+the arithmetic of x. A generic callable must accept both the scalar and
+its value/direction pair. Keep that type through the expression.
+
+    auto square = [](auto x) -> decltype(x*x) { return x*x; };
+    kv::dd x(3.), h(2.);
+    auto dy = scalar_differential(square, x, h);  // 12
+
+The callable must be device-callable for CUDA. The rules cover +, -, *,
+/, sqrt and the elementary functions listed above on their differentiable
+domains. Use integer exponents for powers of negative bases. Interval
+arguments enclose the directional derivative over the input interval;
+the entire interval must stay within the differentiable domain.
+The computation uses a single direction without allocating a gradient
+vector. The CUDA elementary function test also checks these derivatives.
