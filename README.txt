@@ -69,6 +69,12 @@ pairs. Nesting the same operation differentiates the resulting expression.
     auto dy = first(x, h);  // 12
     auto d2 = scalar_differential(first, x, h, h, kv::dd(0));  // 8
 
+For a fixed direction, use std::integral_constant<int, 0> in its tangent
+slot. For example, scalar_differential(first, x, h, h, std::integral_constant<int, 0>{})
+holds h fixed. A numerical zero remains a differentiable input. Deducing the
+return type allows the arithmetic to drop terms with structurally zero
+tangents. Callables requiring a uniform pair type can use dense pairs.
+
 The callable must be device-callable for CUDA. The rules cover +, -, *,
 /, sqrt and the elementary functions listed above on their differentiable
 domains. Use integer exponents for powers of negative bases. Interval
