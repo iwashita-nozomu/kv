@@ -3,6 +3,7 @@
 #include <kv/interval.hpp>
 #include <kv/dd.hpp>
 #include <kv/rdd.hpp>
+#include <kv/differential.hpp>
 #include <iostream>
 #include <new>
 #include <stdexcept>
@@ -39,7 +40,32 @@ void check(cudaError_t status) {
 	if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
 }
 
+// Differentiate x³ along h, then vary both x and h by (s,k).
+// The second action is 6*x*h*s + 3*x²*k; its x derivative is 6*h*s + 6*x*k.
+template <class T> __device__ bool nested() {
+	auto first = [](auto x, auto h) {
+		return scalar_differential([](auto v) { return v*v*v; }, x, h);
+	};
+	auto next = [=](auto x, auto h, auto s, auto k) {
+		return scalar_differential(first, x, h, s, k);
+	};
+	T x(2), h(3), s(-2), k(1);
+	return next(x, h, s, k) == T(-60) &&
+		scalar_differential(next, x, h, s, k, T(1), T(0), T(0), T(0)) == T(-24);
+}
+
+__global__ void check_nested(bool* result) {
+	*result = nested<dd>() && nested<I>();
+}
+
 int main() {
+	bool* result;
+	check(cudaMallocManaged(&result, sizeof(bool)));
+	check_nested<<<1, 1>>>(result);
+	check(cudaDeviceSynchronize());
+	if (!*result) throw std::runtime_error("nested differential failed");
+	check(cudaFree(result));
+
 	constexpr int count = 1024;
 	Sample* samples;
 	check(cudaMallocManaged(&samples, count * sizeof(Sample)));
