@@ -57,14 +57,17 @@ Run the comparison with 256-bit Boost.Multiprecision on the host:
 
 Scalar differentials
 --------------------
-Include <kv/differential.hpp> alongside the scalar headers. For a unary
-real function f, scalar_differential(f, x, h) evaluates f'(x) * h using
-the arithmetic of x. A generic callable must accept both the scalar and
-its value/direction pair. Keep that type through the expression.
+Include <kv/differential.hpp> alongside the scalar headers. Pass all scalar
+arguments followed by their directions, in the same order and scalar type.
+For example, scalar_differential(f, x, y, h, k) evaluates Df(x,y)[h,k].
+The callable must preserve the scalar type when applied to value/direction
+pairs. Nesting the same operation differentiates the resulting expression.
 
     auto square = [](auto x) -> decltype(x*x) { return x*x; };
     kv::dd x(3.), h(2.);
-    auto dy = scalar_differential(square, x, h);  // 12
+    auto first = [=](auto a, auto b) { return scalar_differential(square, a, b); };
+    auto dy = first(x, h);  // 12
+    auto d2 = scalar_differential(first, x, h, h, kv::dd(0));  // 8
 
 The callable must be device-callable for CUDA. The rules cover +, -, *,
 /, sqrt and the elementary functions listed above on their differentiable

@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <type_traits>
+#include <utility>
 
 #if defined(__CUDACC__) || defined(__CUDA__)
 #define KV_DIFF_HD __host__ __device__
@@ -20,6 +21,7 @@ namespace detail {
 template <class T> struct dual {
 	T value, tangent;
 
+	KV_DIFF_HD dual() : value{}, tangent{} {}
 	KV_DIFF_HD dual(const T& v, const T& d) : value(v), tangent(d) {}
 	KV_DIFF_HD dual(const T& v) : value(v), tangent{} {}
 	template <class C, typename std::enable_if<std::is_arithmetic<C>::value, int>::type = 0>
@@ -114,14 +116,27 @@ template <class T> struct dual {
 
 template <class T> struct real_scalar : std::is_same<T, dd> {};
 template <class T> struct real_scalar<interval<T>> : std::true_type {};
+template <class T> struct real_scalar<dual<T>> : real_scalar<T> {};
+
+// Each invocation adds one independent direction, including when T already
+// carries a direction from an enclosing differentiation.
+template <class F, class T, std::size_t... I>
+KV_DIFF_HD auto differentiate(const F& f, const T* const* args, std::index_sequence<I...>)
+	-> std::enable_if_t<std::is_same_v<dual<T>,
+		decltype(f(dual<T>(*args[I], *args[sizeof...(I) + I])...))>, T> {
+	return f(dual<T>(*args[I], *args[sizeof...(I) + I])...).tangent;
+}
 } // namespace detail
 
-// Apply the differential of a scalar function without differentiating its
-// representation (two words or two endpoints) or its rounding instructions.
-template <class F, class T, typename std::enable_if<detail::real_scalar<T>::value, int>::type = 0>
-KV_DIFF_HD auto scalar_differential(const F& f, const T& x, const T& dx)
-	-> typename std::enable_if<std::is_same<decltype(f(detail::dual<T>(x, dx))), detail::dual<T>>::value, T>::type {
-	return f(detail::dual<T>(x, dx)).tangent;
+// All primal arguments precede their corresponding directions.
+template <class F, class T, class... Rest,
+	std::enable_if_t<detail::real_scalar<T>::value && sizeof...(Rest) % 2 == 1 &&
+		(std::is_same_v<T, Rest> && ...), int> = 0>
+KV_DIFF_HD auto scalar_differential(const F& f, const T& first, const Rest&... rest)
+	-> decltype(detail::differentiate<F, T>(f, nullptr,
+		std::make_index_sequence<(1 + sizeof...(Rest)) / 2>{})) {
+	const T* args[] = {&first, &rest...};
+	return detail::differentiate(f, args, std::make_index_sequence<(1 + sizeof...(Rest)) / 2>{});
 }
 } // namespace kv
 
