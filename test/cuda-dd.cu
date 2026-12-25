@@ -50,7 +50,15 @@ template <class T> __device__ bool nested() {
 		return scalar_differential(first, x, h, s, k);
 	};
 	T x(2), h(3), s(-2), k(1);
-	return next(x, h, s, k) == T(-60) &&
+	// The fixed direction h has no tangent; a variable h at zero still has one.
+	const std::integral_constant<int, 0> zero{};
+	auto fixed = [=](auto a, auto b, auto c) {
+		return scalar_differential(first, a, b, c, zero);
+	};
+	return fixed(x, h, s) == T(-72) &&
+		scalar_differential(fixed, x, h, s, k, zero, zero) == T(-36) &&
+		next(x, T(0), s, k) == T(12) &&
+		next(x, h, s, k) == T(-60) &&
 		scalar_differential(next, x, h, s, k, T(1), T(0), T(0), T(0)) == T(-24);
 }
 
